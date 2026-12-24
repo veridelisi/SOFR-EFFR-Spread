@@ -161,6 +161,21 @@ Generated under `results/` (not required as inputs and ignored by Git):
 
 Code organization: `data.py` handles API retrieval and validation; `models.py` builds lagged features, estimates regressions and evaluates forecasts; `run.py` orchestrates execution and draws results. Run local unit tests with `python -m unittest discover -s tests -v`.
 
+## 7. Streamlit research dashboard
+
+The same API-driven models are available in an independent [Streamlit entry point](app.py).
+
+Run locally:
+
+```bash
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+For Streamlit Community Cloud, choose repository `veridelisi/SOFR-EFFR-Spread`, branch `main`, and entry point `app.py`. The app works without credentials using FRED's public data endpoint. To use the authenticated FRED JSON API, optionally set `FRED_API_KEY` as a root-level secret in the Streamlit **Advanced settings** (never commit the value).
+
+The default observation window begins January 1, 2025. The sidebar lets readers change the sample, refresh the official data, and navigate between market overview, walk-forward forecasts, regression estimates and methodology. Data are cached for 30 minutes; backtests are computed only when requested and cached by their sample and holdout length. Downloadable CSV outputs are generated from the live API observations and are never used as inputs. The next-session forecast is for the next unobserved matched effective date, not necessarily tomorrow.
+
 ## Further reading
 
 - New York Fed, [Who's Borrowing and Lending in the Fed Funds Market Today?](https://libertystreeteconomics.newyorkfed.org/2023/10/whos-borrowing-and-lending-in-the-fed-funds-market-today/)
