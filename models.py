@@ -48,8 +48,22 @@ def design(frame, cols):
     return np.column_stack((np.ones(len(frame)), frame[cols].to_numpy(float)))
 
 
+def independent_columns(X):
+    """Keep intercept and only independently identifiable predictors, in order."""
+    keep = [0]
+    for j in range(1, X.shape[1]):
+        candidate = keep + [j]
+        if np.linalg.matrix_rank(X[:, candidate]) == len(candidate):
+            keep.append(j)
+    return keep
+
+
 def fit(frame, target, cols):
-    return np.linalg.lstsq(design(frame, cols), frame[target].to_numpy(float), rcond=None)[0]
+    X = design(frame, cols)
+    keep = independent_columns(X)
+    beta = np.zeros(X.shape[1])
+    beta[keep] = np.linalg.lstsq(X[:, keep], frame[target].to_numpy(float), rcond=None)[0]
+    return beta
 
 
 def predict(frame, cols, beta):
@@ -70,10 +84,13 @@ def score(y, pred):
 def describe(frame, target, cols, hac_lags=5):
     """OLS association estimates with Newey-West HAC asymptotic p-values."""
     d = frame.dropna(subset=[target] + cols)
-    X, y = design(d, cols), d[target].to_numpy(float)
+    full_X, y = design(d, cols), d[target].to_numpy(float)
+    names = ["intercept"] + cols
+    keep = independent_columns(full_X)
+    X = full_X[:, keep]
     if len(d) <= X.shape[1] + hac_lags:
         raise ValueError("Too few observations for regression")
-    b = fit(d, target, cols)
+    b = np.linalg.lstsq(X, y, rcond=None)[0]
     e = y - X @ b
     xe = X * e[:, None]
     meat = xe.T @ xe
@@ -88,9 +105,10 @@ def describe(frame, target, cols, hac_lags=5):
          for v, s in zip(b, se)]
     return {"start": str(d.index[0].date()), "end": str(d.index[-1].date()),
             "rank": rank, "parameters": X.shape[1], "hac_lags": hac_lags,
+            "dropped_nonidentified_terms": [name for i, name in enumerate(names) if i not in keep],
             **score(y, X @ b),
             "coefficients": [{"term": name, "coefficient": float(v), "hac_se": float(s), "p_value": pv}
-                             for name, v, s, pv in zip(["intercept"] + cols, b, se, p)]}
+                             for name, v, s, pv in zip([names[i] for i in keep], b, se, p)]}
 
 
 def fit_threshold(train):
