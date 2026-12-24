@@ -62,7 +62,7 @@ f_t=\alpha_f+\phi_f f_{t-1}+\beta_f V^{EFFR}_{t-1}
 +\lambda_f C_t+v_t
 ```
 
-Here `C_t` includes an indicator for the last three calendar days of the month and an incremental quarter-end indicator. The previous matched funding-market session is `t-1`, not the previous calendar day. TGA and bill issuance use two-session lags as a conservative allowance for next-day DTS publication later than the morning rate releases. The forecast is conditional on the previous-session NY Fed rates already being published. The ON RRP rate is the observed award rate, not a reconstructed offered rate.
+Here `C_t` includes an indicator for the last three calendar days of the month and an incremental quarter-end indicator. The previous matched funding-market session is `t-1`, not the previous calendar day. TGA and bill issuance use two-session lags as a conservative allowance for next-day DTS publication later than the morning rate releases. The forecast is conditional on the previous-session NY Fed rates already being published. The ON RRP rate is the observed award rate, not a reconstructed offered rate. Any constant or exactly collinear predictor is automatically excluded using training data only; the JSON report identifies excluded terms. In particular, a constant ON RRP–IORB gap cannot be identified separately from the intercept.
 
 The implied forecast in basis points is:
 
@@ -83,6 +83,20 @@ On the **same test dates**, compare:
 5. Naive persistence: previous trading day's observed SOFR–EFFR spread.
 
 Report out-of-sample RMSE, MAE, bias (all in bp), and R² using held-out actual-mean variance as denominator. Also score the two individual gap forecasts. The smallest RMSE on one test period does not establish statistical superiority or guarantee future accuracy. The public APIs supply current/revised historical data rather than timestamped point-in-time vintages; this is a release-lag-aware pseudo-out-of-sample evaluation, not a verified real-time trading backtest.
+
+### Initial API-based results (December 24, 2026 data request)
+
+Latest matched observation: December 23, 2026. There are 493 matched dates (488 complete after lags), with the last 63 complete dates (September 23–December 23, 2026) evaluated out of sample.
+
+| Spread forecast model | RMSE (bp) | MAE (bp) | Out-of-sample R² |
+|---|---:|---:|---:|
+| Direct threshold AR(3) | **1.738** | **1.410** | **0.730** |
+| Direct AR(3) | 1.841 | 1.413 | 0.697 |
+| Naive previous spread | 1.919 | 1.460 | 0.671 |
+| Direct ARX | 2.021 | 1.523 | 0.635 |
+| Separate market ARX models | 2.038 | 1.542 | 0.629 |
+
+The separate models forecast EFFR–IORB much more accurately (RMSE 0.124 bp, test R² 0.925) than SOFR–IORB (RMSE 2.061 bp, test R² 0.647). This suggests that secured-market movements are the harder forecasting problem over this particular test period. The direct threshold model is the best initial spread forecaster; separating the two markets is an economically useful diagnostic but not yet a forecast-accuracy improvement. In these data the ON RRP award rate is exactly 15 bp below IORB throughout, so its relative-rate coefficient is not separately identified and is omitted automatically. These results are a dated snapshot; rerun to refresh.
 
 ## 5. Data — live official data services only
 
