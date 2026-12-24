@@ -6,14 +6,14 @@ import pandas as pd
 from scipy.stats import norm
 
 # Monetary quantities are scaled for interpretable coefficients; rates/gaps are bp.
-SOFR_SAME = ["sofr_vol_100", "tga_100", "bills_10", "rrp_100", "month_end", "quarter_end"]
-EFFR_SAME = ["effr_vol_10", "rrp_100", "rrp_iorb_gap", "month_end", "quarter_end"]
+SOFR_SAME = ["sofr_vol_100", "tga_100", "bills_10", "month_end", "quarter_end"]
+EFFR_SAME = ["effr_vol_10", "month_end", "quarter_end"]
 SOFR_X = ["sofr_gap_l1", "sofr_vol_100_l1", "tga_100_l2", "bills_10_l2",
-          "rrp_100_l1", "month_end", "quarter_end"]
-EFFR_X = ["effr_gap_l1", "effr_vol_10_l1", "rrp_100_l1", "rrp_iorb_gap_l1",
+          "month_end", "quarter_end"]
+EFFR_X = ["effr_gap_l1", "effr_vol_10_l1",
           "month_end", "quarter_end"]
 AR_X = ["spread_l1", "spread_l2", "spread_l3"]
-DIRECT_X = AR_X + ["sofr_vol_100_l1", "tga_100_l2", "bills_10_l2", "rrp_100_l1",
+DIRECT_X = AR_X + ["sofr_vol_100_l1", "tga_100_l2", "bills_10_l2",
                    "month_end", "quarter_end"]
 THRESHOLD_X = [f"{name}_l{lag}" for name, first in
                [("sofr_vol_100", 1), ("tga_100", 2), ("bills_10", 2)]
@@ -27,18 +27,16 @@ def features(panel):
     d["effr_gap"] = ((d.effr - d.iorb) * 100).round(8)
     # Direct spread is independent of IORB availability.
     d["spread"] = ((d.sofr - d.effr) * 100).round(8)
-    d["rrp_iorb_gap"] = ((d.on_rrp_rate - d.iorb) * 100).round(8)
     d["sofr_vol_100"] = d.sofr_volume_bn / 100
     d["effr_vol_10"] = d.effr_volume_bn / 10
     d["tga_100"] = d.tga_bn / 100
     d["bills_10"] = d.net_bills_bn / 10
-    d["rrp_100"] = d.on_rrp_bn / 100
     # Known ex ante, not based on the final observation in the dataset.
     # Last three calendar days are a transparent proximity indicator.
     d["month_end"] = (d.index.days_in_month - d.index.day <= 2).astype(float)
     d["quarter_end"] = d.month_end * (d.index.month % 3 == 0)
     for col in ["sofr_gap", "effr_gap", "spread", "sofr_vol_100", "effr_vol_10",
-                "tga_100", "bills_10", "rrp_100", "rrp_iorb_gap"]:
+                "tga_100", "bills_10"]:
         for lag in range(1, 6):
             d[f"{col}_l{lag}"] = d[col].shift(lag)
     return d

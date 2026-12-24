@@ -16,7 +16,7 @@ class DashboardTests(unittest.TestCase):
             "missing_by_column": {c: 0 for c in p},
             "fred_transport": "test fixture",
         }
-        snapshot = (p, p[["tga_bn", "net_bills_bn"]], p[["iorb", "on_rrp_bn", "on_rrp_rate"]], meta)
+        snapshot = (p, p[["tga_bn", "net_bills_bn"]], p[["iorb"]], meta)
         with patch("data.fetch_data", return_value=snapshot):
             at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=60).run()
             self.assertFalse(at.exception)

@@ -27,8 +27,6 @@ VARIABLES = {
     "EFFR volume": ("effr_volume_bn", "USD billions"),
     "TGA closing balance": ("tga_bn", "USD billions"),
     "Net T-bill issuance": ("net_bills_bn", "USD billions"),
-    "ON RRP amount": ("on_rrp_bn", "USD billions"),
-    "ON RRP award rate − IORB": ("rrp_iorb_gap", "Basis points"),
 }
 TERMS = {
     "intercept": "Intercept",
@@ -42,10 +40,6 @@ TERMS = {
     "tga_100_l2": "TGA / $100bn (t−2)",
     "bills_10": "Net bills / $10bn",
     "bills_10_l2": "Net bills / $10bn (t−2)",
-    "rrp_100": "ON RRP / $100bn",
-    "rrp_100_l1": "ON RRP / $100bn (t−1)",
-    "rrp_iorb_gap": "ON RRP rate − IORB",
-    "rrp_iorb_gap_l1": "ON RRP rate − IORB (t−1)",
     "month_end": "Month-end proximity",
     "quarter_end": "Quarter-end proximity",
 }
@@ -130,10 +124,10 @@ def overview(d):
     variable = st.selectbox("Daily series", list(VARIABLES), index=0)
     column, units = VARIABLES[variable]
     draw(time_chart(d, [(column, variable, TEAL, "solid")], units, 300,
-                    False, column in {"net_bills_bn", "rrp_iorb_gap"}), "driver")
+                    False, column == "net_bills_bn"), "driver")
     with st.expander("Download daily observations"):
         raw_cols = ["sofr", "effr", "iorb", "spread", "sofr_gap", "effr_gap", "sofr_volume_bn",
-                    "effr_volume_bn", "tga_bn", "net_bills_bn", "on_rrp_bn", "on_rrp_rate"]
+                    "effr_volume_bn", "tga_bn", "net_bills_bn"]
         raw = d[raw_cols]
         st.dataframe(raw.tail(20).sort_index(ascending=False), width="stretch")
         st.download_button("Download all daily data (CSV)", raw.to_csv(index_label="date").encode(),
@@ -314,8 +308,8 @@ def methodology():
     st.latex(r"\widehat{\mathrm{Spread}}_t=\hat{s}_t-\hat{f}_t")
     st.markdown("#### Market-specific predictors")
     st.table(pd.DataFrame([
-        ["SOFR", "SOFR volume, TGA, net bill issuance, ON RRP amount, calendar effects, own rate-gap lag"],
-        ["EFFR", "EFFR volume, ON RRP amount, ON RRP award rate − IORB, calendar effects, own rate-gap lag"],
+        ["SOFR", "SOFR volume, TGA, net bill issuance, calendar effects, own rate-gap lag"],
+        ["EFFR", "EFFR volume, calendar effects, own rate-gap lag"],
     ], columns=["Equation", "Predictors"]))
     st.markdown("#### Evaluation and data timing")
     st.markdown("- Rate and volume predictors use the preceding matched trading session; Treasury variables use a two-session lag. "
@@ -323,15 +317,13 @@ def methodology():
                 "- Five forecasting specifications are evaluated on the same last N complete trading dates. "
                 "The expanding training window is refitted before each target date. "
                 "The two-regime threshold is selected using training observations only.\n"
-                "- Weekly reserves and overlapping total repo volume are deliberately excluded. "
+                "- Weekly reserves, overlapping total repo volume, ON RRP amount and ON RRP award rate − IORB are deliberately excluded. "
                 "Missing observations are not imputed; collinear terms are omitted from estimated regressions.\n"
                 "- This is release-lag-aware pseudo-out-of-sample evaluation with latest revised data, not verified point-in-time vintage data.")
     st.markdown("#### Official data and readings")
     st.markdown("- [New York Fed — SOFR](https://www.newyorkfed.org/markets/reference-rates/sofr) · "
                 "[EFFR](https://www.newyorkfed.org/markets/reference-rates/effr)\n"
                 "- [U.S. Treasury — Daily Treasury Statement](https://fiscaldata.treasury.gov/datasets/daily-treasury-statement/)\n"
-                "- FRED — [IORB](https://fred.stlouisfed.org/series/IORB), "
-                "[ON RRP amount](https://fred.stlouisfed.org/series/RRPONTSYD), "
-                "[ON RRP award rate](https://fred.stlouisfed.org/series/RRPONTSYAWARD)\n"
+                "- FRED — [IORB](https://fred.stlouisfed.org/series/IORB)\n"
                 "- [Who's Borrowing and Lending in the Fed Funds Market Today?](https://libertystreeteconomics.newyorkfed.org/2023/10/whos-borrowing-and-lending-in-the-fed-funds-market-today/)\n"
                 "- [Research specification and reproducible source code](https://github.com/veridelisi/SOFR-EFFR-Spread)")

@@ -38,7 +38,7 @@ if not os.environ.get("FRED_API_KEY"):
         pass
 
 @st.cache_data(ttl=1800, max_entries=8, show_spinner=False)
-def load_live(start, end):
+def load_live_reduced(start, end):
     panel, treasury, policy, metadata = fetch_data(start, end)
     return panel, policy, metadata, datetime.now(timezone.utc)
 
@@ -64,7 +64,7 @@ with st.sidebar:
             else:
                 st.session_state.sample = (start, end)
     if st.button("Refresh live data", width="stretch"):
-        load_live.clear()
+        load_live_reduced.clear()
     st.caption("API observations are cached for 30 minutes. No Excel inputs.")
     st.divider()
     st.markdown("[USD funding market map](https://usd-funding-map.streamlit.app/)  \n"
@@ -81,7 +81,7 @@ else:
     start, end = st.session_state.sample
     try:
         with st.spinner("Loading daily data from the New York Fed, U.S. Treasury and FRED…"):
-            panel, policy, metadata, fetched = load_live(start.isoformat(), end.isoformat())
+            panel, policy, metadata, fetched = load_live_reduced(start.isoformat(), end.isoformat())
             if panel.empty:
                 raise ValueError("No matched SOFR and EFFR observations in the selected date range.")
             d = features(panel)

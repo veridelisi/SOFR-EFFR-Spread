@@ -152,10 +152,7 @@ def fetch_data(start, end, strict_fred=False):
     if rates.empty:
         raise ValueError("No common rate observation dates")
     treasury = fetch_treasury(start, end)
-    policy = pd.concat([fetch_fred(s, start, end, strict=strict_fred) for s in
-                        ["IORB", "RRPONTSYD", "RRPONTSYAWARD"]], axis=1).rename(columns={
-                            "IORB": "iorb", "RRPONTSYD": "on_rrp_bn",
-                            "RRPONTSYAWARD": "on_rrp_rate"})
+    policy = fetch_fred("IORB", start, end, strict=strict_fred).rename("iorb").to_frame()
     panel = rates.join(treasury).join(policy)
     meta = {
         "start_requested": start, "end_requested": end,

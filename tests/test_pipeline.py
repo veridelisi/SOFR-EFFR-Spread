@@ -36,8 +36,6 @@ def synthetic():
         "iorb": 4.4, "sofr_volume_bn": rng.uniform(2000, 3500, len(dates)),
         "effr_volume_bn": rng.uniform(50, 120, len(dates)),
         "tga_bn": rng.uniform(650, 950, len(dates)), "net_bills_bn": rng.normal(0, 20, len(dates)),
-        "on_rrp_bn": rng.uniform(0, 250, len(dates)),
-        "on_rrp_rate": 4.25 + rng.normal(0, .005, len(dates)),
     }, index=dates)
 
 
@@ -51,11 +49,19 @@ class ModelTests(unittest.TestCase):
 
     def test_constant_predictor_not_identified(self):
         p = synthetic()
-        p["on_rrp_rate"] = 4.25
+        p["effr_volume_bn"] = 80.0
         d = features(p)
-        report = describe(d, "effr_gap", ["rrp_iorb_gap", "effr_vol_10"])
-        self.assertEqual(report["dropped_nonidentified_terms"], ["rrp_iorb_gap"])
-        self.assertEqual(fit(d, "effr_gap", ["rrp_iorb_gap", "effr_vol_10"])[1], 0.0)
+        report = describe(d, "effr_gap", ["effr_vol_10", "month_end"])
+        self.assertEqual(report["dropped_nonidentified_terms"], ["effr_vol_10"])
+        self.assertEqual(fit(d, "effr_gap", ["effr_vol_10", "month_end"])[1], 0.0)
+
+    def test_on_rrp_is_not_required_or_used(self):
+        p = synthetic()
+        baseline, _, _ = walk_forward(features(p), test_days=4)
+        p["on_rrp_bn"] = 999999
+        p["on_rrp_rate"] = -999
+        changed, _, _ = walk_forward(features(p), test_days=4)
+        pd.testing.assert_frame_equal(baseline, changed)
 
     def test_current_day_changes_cannot_change_its_forecast(self):
         p = synthetic()
