@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 
 from data import parse_bills, parse_tga
-from models import features, walk_forward
+from models import describe, features, fit, walk_forward
 
 
 class DataTests(unittest.TestCase):
@@ -48,6 +48,14 @@ class ModelTests(unittest.TestCase):
         np.testing.assert_allclose(d.sofr_gap - d.effr_gap, d.spread, atol=1e-8)
         self.assertAlmostEqual(d.tga_100_l2.iloc[5], p.tga_bn.iloc[3] / 100)
         self.assertAlmostEqual(d.sofr_vol_100_l1.iloc[5], p.sofr_volume_bn.iloc[4] / 100)
+
+    def test_constant_predictor_not_identified(self):
+        p = synthetic()
+        p["on_rrp_rate"] = 4.25
+        d = features(p)
+        report = describe(d, "effr_gap", ["rrp_iorb_gap", "effr_vol_10"])
+        self.assertEqual(report["dropped_nonidentified_terms"], ["rrp_iorb_gap"])
+        self.assertEqual(fit(d, "effr_gap", ["rrp_iorb_gap", "effr_vol_10"])[1], 0.0)
 
     def test_current_day_changes_cannot_change_its_forecast(self):
         p = synthetic()
