@@ -125,6 +125,12 @@ The previous 63-session expanding-window test (September 23–December 23, 2026)
 
 See [the preserved previous methodology](LEGACY_SOFR_EFFR.md) and original `models.py`, `run.py`, `dashboard.py` and `legacy_app.py`. The dealer-award extensions were exploratory tests, not incorporated in the old production pipeline. Next step: one-step walk-forward evaluation of the new SOFR–IORB candidates using lagged realized predictors and known settlement dates, including a persistence benchmark.
 
+## Latest one-session SOFR–IORB forecast
+
+The Streamlit **Model estimates** page includes a latest-date holdout forecast (and, when the next candidate session is due but SOFR is unpublished, a forecast for that session). The target effective date is excluded from all training and model selection. Candidates are consecutive IORB fixed effects alone; lagged versions of the core, settlement and full specifications; a dynamic full version with a lagged spread; an AR(1) with regime effects; and the previous-spread persistence benchmark.
+
+On the same preceding complete dates, the last 60 eligible observations (at least 20, after at least 60 training observations) are evaluated with expanding-window, one-session-ahead forecasts. The model with the lowest RMSE, then MAE, is refitted on observations strictly before the target. Forecast inputs use previous published SOFR spread and volume, two-session-lagged Treasury net coupon issuance and TGA, the scheduled coupon settlement indicator and known IORB. The forecast timing assumes the prior SOFR release has occurred; it does not use target-day realized rates, volume or Treasury balances. New regime effects initially use the previous regime effect. Published target SOFR is shown solely for comparison; the next candidate session uses a federal-holiday calendar (not a definitive SOFR holiday calendar), official target IORB and the Treasury auction schedule. This is a historical-data backtest, not a point-in-time vintage test or a guarantee of forecast accuracy. Missing required inputs prevent a forecast rather than being filled.
+
 ## Reproduce
 
 ```bash

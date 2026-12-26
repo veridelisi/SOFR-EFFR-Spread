@@ -8,6 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 from sofr_iorb import fetch_panel, feature_panel, estimate, regime_summary, CORE, DUMMY
+from forecast_iorb import forecast_latest, next_session, append_unpublished, NAMES
 
 st.set_page_config(page_title="SOFR–IORB | VeriDelisi", page_icon="📈", layout="wide")
 st.markdown("""<style>
@@ -128,6 +129,52 @@ else:
         else: st.line_chart(d[[col]].rename(columns={col:label}))
         st.download_button("Download daily data (CSV)",d.to_csv(index_label="date"),"sofr_iorb_daily.csv","text/csv")
     else:
+        st.subheader("Latest one-session forecast")
+        last = p.index[-1]
+        next_date = next_session(last)
+        choices = [last]
+        if next_date.date() <= today:
+            choices.append(next_date)
+        target = st.selectbox("Forecast target (SOFR effective date)", choices,
+                              index=len(choices)-1, format_func=lambda t: t.strftime("%d %b %Y") +
+                              (" — published, held out" if t == last else " — next candidate session, unpublished"))
+        try:
+            forecast_panel = p if target == last else append_unpublished(p, target)
+            f = forecast_latest(forecast_panel, target)
+            st.markdown(f"**Best forecast model:** {NAMES[f['best']]}")
+            a, b, c, e, g = st.columns(5)
+            a.metric("Forecast SOFR", f"{f['forecast_sofr']:.3f}%")
+            b.metric("Forecast SOFR − IORB", f"{f['forecast_bps']:+.1f} bps")
+            c.metric("Actual SOFR", f"{f['actual_sofr']:.2f}%" if f["actual_sofr"] is not None else "Not published")
+            e.metric("Actual SOFR − IORB", f"{f['actual_bps']:+.1f} bps" if f["actual_bps"] is not None else "Not published")
+            g.metric("Error (forecast − actual)", f"{f['forecast_bps']-f['actual_bps']:+.1f} bps" if f["actual_bps"] is not None else "—")
+            val = f["validation"]
+            st.caption(f"IORB: {f['iorb']:.2f}% · Trained through {f['training_end']:%d %b %Y} ({f['n_train']} complete dates). "
+                       f"Selected by lowest walk-forward RMSE on {len(val)} preceding sessions; target excluded from fitting and selection.")
+            if f["new_regime"]:
+                st.info("New IORB regime: the previous regime effect is used until observations are available.")
+            fig = go.Figure()
+            recent = d.loc[d.index <= target, "gap"].tail(20)
+            fig.add_trace(go.Scatter(x=recent.index, y=recent, name="Actual spread", mode="lines+markers",
+                                     line=dict(color="#173B54")))
+            fig.add_trace(go.Scatter(x=[target], y=[f["forecast_bps"]], name="Forecast", mode="markers",
+                                     marker=dict(color="#D55E00", size=13, symbol="diamond")))
+            fig.update_layout(template="plotly_white", height=320, dragmode="zoom", hovermode="x unified",
+                              yaxis_title="SOFR − IORB (bps)", margin=dict(l=20,r=15,t=20,b=20),
+                              legend=dict(orientation="h", y=1.12, x=0))
+            st.plotly_chart(fig, width="stretch", config=CHART_CONFIG, key="latest_forecast")
+            with st.expander("Forecast model comparison — preceding sessions"):
+                ranking = pd.DataFrame([{"Model": NAMES[k], "RMSE (bps)": v["rmse_bps"], "MAE (bps)": v["mae_bps"],
+                                         "R²": v["r2"], "Selected": k == f["best"]} for k,v in f["scores"].items()]).sort_values("RMSE (bps)")
+                st.dataframe(ranking, hide_index=True, width="stretch",
+                             column_config={k:st.column_config.NumberColumn(format="%.2f") for k in ["RMSE (bps)", "MAE (bps)", "R²"]})
+            st.caption("Forecast inputs: previous published SOFR spread and volume; Treasury net coupon issuance and TGA lagged two SOFR sessions; "
+                       "scheduled coupon settlement and known IORB. Historical results use today's published data, not point-in-time vintages. "
+                       "Next candidate date uses a federal-holiday calendar; actual SOFR publication confirms the session.")
+        except (ValueError, RuntimeError, OSError, KeyError) as exc:
+            st.warning(f"Forecast unavailable: {exc}")
+        st.divider()
+        st.subheader("Same-day model estimates")
         st.info("Same-day in-sample regressions, not real-time forecasts.")
         try:
             reports, fitted, complete = estimate(p)
@@ -152,7 +199,7 @@ else:
         st.subheader("Model comparison — identical estimation dates")
         table = pd.DataFrame([{"Model":names[k],"R²":r["r2"],"Adjusted R²":r["adjusted_r2"],"Within R²":r["within_r2"],"RMSE (bps)":r["rmse_bps"]} for k,r in reports.items()])
         st.dataframe(table,hide_index=True,width="stretch",column_config={k:st.column_config.NumberColumn(format="%.4f") for k in ["R²","Adjusted R²","Within R²","RMSE (bps)"]})
-        st.caption("Net coupon issuance and the settlement date indicator overlap strongly. The dummy model is retained as a candidate for a future release-lag-aware forecast test.")
+        st.caption("Net coupon issuance and the settlement date indicator overlap strongly. The forecast comparison above uses release-lag-aware variants of these models.")
         st.download_button("Download fitted values (CSV)",fitted.to_csv(index_label="date"),"sofr_iorb_fitted.csv","text/csv")
 st.divider()
 st.caption("Engin Yılmaz · [VeriDelisi](https://veridelisi.streamlit.app/) · [USD funding map](https://usd-funding-map.streamlit.app/) · [Research notes](https://veridelisi.substack.com/)")
