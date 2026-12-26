@@ -18,7 +18,7 @@ class DashboardTests(unittest.TestCase):
         }
         snapshot = (p, p[["tga_bn", "net_bills_bn"]], p[["iorb"]], meta)
         with patch("data.fetch_data", return_value=snapshot):
-            at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=60).run()
+            at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "legacy_app.py"), default_timeout=60).run()
             self.assertFalse(at.exception)
             self.assertIn("SOFR − EFFR", [m.label for m in at.metric])
             for section in ("Forecast comparison", "Model estimates", "Methodology"):
@@ -35,3 +35,19 @@ class DashboardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CurrentDashboardTests(unittest.TestCase):
+    def test_current_sections(self):
+        p = synthetic()
+        p["regime"] = 1
+        p["net_coupon_bn"] = p.net_bills_bn
+        p["coupon_settle"] = (p.index.day % 3 == 0).astype(int)
+        with patch("sofr_iorb.fetch_panel", return_value=p):
+            at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=60).run()
+            self.assertFalse(at.exception)
+            self.assertIn("SOFR − IORB", [m.label for m in at.metric])
+            for section in ("Model estimates", "Detailed methodology & research history"):
+                at.sidebar.radio[0].set_value(section).run(timeout=60)
+                self.assertFalse(at.exception, section)
+                if section == "Model estimates":
+                    self.assertIn("Within-regime R²", [m.label for m in at.metric])
