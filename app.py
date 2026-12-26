@@ -4,6 +4,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import os
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 from sofr_iorb import fetch_panel, feature_panel, estimate, regime_summary, CORE, DUMMY
@@ -23,6 +24,57 @@ if not os.environ.get("FRED_API_KEY"):
 @st.cache_data(ttl=1800, max_entries=8, show_spinner=False)
 def load_panel(start, end):
     return fetch_panel(start, end)
+
+# One color per consecutive policy-rate spell, including repeated rate levels.
+REGIME_COLORS = ("#0072B2", "#D55E00", "#009E73", "#A64CA6", "#B8860B", "#CC4461", "#56B4E9", "#6B7280")
+CHART_CONFIG = {"scrollZoom": True, "displayModeBar": True, "displaylogo": False, "doubleClick": "reset"}
+
+def interactive_rate_chart(d, spread=False):
+    fig = go.Figure()
+    series = "gap" if spread else "sofr"
+    label = "SOFR − IORB" if spread else "SOFR"
+    unit = " bps" if spread else "%"
+    fig.add_trace(go.Scatter(
+        x=d.index, y=d[series], name=label, mode="lines",
+        line=dict(color="#173B54", width=2), connectgaps=False,
+        hovertemplate="%{y:.2f}" + unit + "<extra>" + label + "</extra>",
+    ))
+    regimes = d.dropna(subset=["regime", "iorb"]).groupby("regime", sort=True)
+    for i, (regime, rows) in enumerate(regimes):
+        color = REGIME_COLORS[i % len(REGIME_COLORS)]
+        name = f"R{int(regime)} · IORB {rows.iorb.iloc[0]:.2f}%"
+        if not spread:
+            fig.add_trace(go.Scatter(
+                x=rows.index, y=rows.iorb, name=name,
+                mode="lines" if len(rows) > 1 else "markers",
+                line=dict(color=color, width=3, dash="dot"),
+                marker=dict(color=color, size=7),
+                hovertemplate="%{y:.2f}%<extra>" + name + "</extra>",
+                connectgaps=False,
+            ))
+        if i:
+            fig.add_vline(x=rows.index[0], line_width=1.5,
+                          line_dash="dot", line_color=color, opacity=0.65)
+    if spread:
+        fig.add_hline(y=0, line_color="#9CA3AF", line_width=1)
+    fig.update_layout(
+        template="plotly_white", height=470, dragmode="zoom",
+        hovermode="x unified", margin=dict(l=25, r=20, t=58, b=25),
+        legend=dict(orientation="h", yanchor="bottom", y=1.12, x=0),
+        xaxis=dict(type="date", fixedrange=False, showgrid=False,
+                   rangeslider=dict(visible=True, thickness=0.1),
+                   rangeselector=dict(buttons=[
+                       dict(count=1, label="1M", step="month", stepmode="backward"),
+                       dict(count=3, label="3M", step="month", stepmode="backward"),
+                       dict(count=6, label="6M", step="month", stepmode="backward"),
+                       dict(count=1, label="1Y", step="year", stepmode="backward"),
+                       dict(label="All", step="all")],
+                       x=0, y=1.02)),
+        yaxis=dict(title="Basis points" if spread else "Rate (%)",
+                   fixedrange=False, rangemode="normal", gridcolor="#E8EDF0",
+                   ticksuffix="" if spread else "%"),
+    )
+    return fig
 
 today = datetime.now(ZoneInfo("America/New_York")).date()
 with st.sidebar:
@@ -62,11 +114,13 @@ else:
         c.metric("SOFR − IORB", f"{d.gap.iloc[-1]:+.1f} bps")
         e.metric("IORB regimes", str(d.regime.nunique()))
         st.subheader("SOFR vs IORB (%)")
-        st.line_chart(d[["sofr","iorb"]].rename(columns={"sofr":"SOFR","iorb":"IORB"}))
+        st.plotly_chart(interactive_rate_chart(d), width="stretch", config=CHART_CONFIG, key="rates_zoom")
+        st.caption("Drag over any area to zoom, scroll to zoom, or adjust the date slider. Double-click to reset the view. Dotted lines show consecutive IORB regimes.")
         st.subheader("SOFR − IORB (basis points)")
-        st.line_chart(d[["gap"]].rename(columns={"gap":"SOFR − IORB"}))
+        st.plotly_chart(interactive_rate_chart(d, spread=True), width="stretch", config=CHART_CONFIG, key="spread_zoom")
         st.subheader("Consecutive IORB regimes")
-        st.dataframe(regime_summary(p), hide_index=True, width="stretch")
+        st.dataframe(regime_summary(p), hide_index=True, width="stretch",
+                     column_config={"mean_gap_bps": st.column_config.NumberColumn(format="%.1f")})
         st.subheader("Daily drivers")
         label = st.selectbox("Series", ["SOFR volume","Net coupon issuance","TGA balance","Coupon settlement dummy"])
         col = {"SOFR volume":"sofr_volume_bn","Net coupon issuance":"net_coupon_bn","TGA balance":"tga_bn","Coupon settlement dummy":DUMMY}[label]
