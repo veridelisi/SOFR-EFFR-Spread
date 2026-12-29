@@ -48,6 +48,17 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(events.data[1].mode,"markers")
         self.assertEqual(list(events.data[1].y),[8,13])
         self.assertEqual(events.data[1].customdata[1][1],"$240.46B")
+    def test_settlement_hover_is_date_specific(self):
+        p = self.p.copy()
+        date = pd.Timestamp("2026-12-01")
+        p.loc[date] = p.iloc[-1]
+        p.loc[date, ["coupon_settle", "net_coupon_bn", "gross_coupon_bn", "gap"]] = [0, 0, 0, 12]
+        fig = settlement_chart(p)
+        self.assertEqual(fig.layout.hovermode, "closest")
+        self.assertIn("Coupon settlement: No", fig.data[0].customdata[-1])
+        self.assertNotIn("81.50", fig.data[0].customdata[-1])
+        self.assertIn("$81.50B", fig.data[0].customdata[-2])
+        self.assertNotIn(date, fig.data[1].x)
     def test_gross_and_net_coupon_units(self):
         r=pd.DataFrame([["2026-11-30","Marketable","Notes","Issues",220000],
                         ["2026-11-30","Marketable","Bonds","Issues",20000],

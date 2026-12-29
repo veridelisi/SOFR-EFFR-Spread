@@ -45,7 +45,7 @@ ZOOM_HELP = "Drag the handles on the date slider below any chart to zoom in. Dra
 
 def date_chart_layout(fig, ylabel, height=450, suffix="", buttons=True):
     fig.update_layout(
-        template="plotly_white", height=height, dragmode="zoom", hovermode="x unified",
+        template="plotly_white", height=height, dragmode="zoom", hovermode=fig.layout.hovermode or "x unified",
         margin=dict(l=25, r=20, t=60, b=25),
         legend=dict(orientation="h", yanchor="bottom", y=1.12, x=0),
         xaxis=dict(type="date", fixedrange=False, showgrid=False,
