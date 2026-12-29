@@ -26,7 +26,7 @@ if not os.environ.get("FRED_API_KEY"):
         pass
 
 @st.cache_data(ttl=1800, max_entries=8, show_spinner=False)
-def load_panel(start, end):
+def load_panel_with_percentiles(start, end):
     return fetch_panel(start, end)
 
 @st.cache_data(ttl=1800, max_entries=8, show_spinner=False)
@@ -209,7 +209,7 @@ with st.sidebar:
         end = st.date_input("End date", today, min_value=date(2022,5,2), max_value=today)
         st.form_submit_button("Apply sample")
     if st.button("Refresh official data"): 
-        load_panel.clear()
+        load_panel_with_percentiles.clear()
         load_quantiles.clear()
         load_potential.clear()
     st.caption("Live official data services. Cached for 30 minutes.")
@@ -224,7 +224,7 @@ else:
     if start >= end: st.error("Start date must precede end date."); st.stop()
     try:
         with st.spinner("Loading official data…"):
-            p = load_panel(start.isoformat(), end.isoformat())
+            p = load_panel_with_percentiles(start.isoformat(), end.isoformat())
             d = feature_panel(p)
         if d.empty: raise ValueError("No SOFR observations")
     except (ValueError, RuntimeError, OSError, KeyError) as exc:
