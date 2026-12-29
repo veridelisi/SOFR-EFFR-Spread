@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from data import fetch_rate, fetch_fred, treasury_rows, parse_tga, get_json, numeric
+from data import fetch_rate, fetch_fred, treasury_rows, parse_tga, parse_bills, get_json, numeric
 from models import describe, fit, predict
 
 AUCTIONS = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/treasury_securities_auctions_v2"
@@ -15,7 +15,7 @@ DUMMY = "coupon_settle"
 SPECS = {"regime_only": [], "core": CORE, "settlement_only": ["volume_100", "tga_100", DUMMY],
          "full": CORE + [DUMMY]}
 
-def parse_coupon(rows):
+def coupon_components(rows):
     """DTS marketable notes + bonds: issues less redemptions, USD bn.
     Separate inflation-protection increments and Federal Financing Bank are excluded.
     """
@@ -26,10 +26,14 @@ def parse_coupon(rows):
         lambda x: x.sum() if x.notna().all() else np.nan).unstack(["security_type", "transaction_type"])
     keys = pd.MultiIndex.from_product([["Notes", "Bonds"], ["Issues", "Redemptions"]])
     c = c.reindex(columns=keys)
-    net = (c["Notes"]["Issues"] + c["Bonds"]["Issues"] -
-           c["Notes"]["Redemptions"] - c["Bonds"]["Redemptions"]) / 1000
-    net.index = pd.to_datetime(net.index)
-    return net.rename("net_coupon_bn").sort_index()
+    gross = (c["Notes"]["Issues"] + c["Bonds"]["Issues"]) / 1000
+    net = gross - (c["Notes"]["Redemptions"] + c["Bonds"]["Redemptions"]) / 1000
+    result = pd.DataFrame({"net_coupon_bn": net, "gross_coupon_bn": gross})
+    result.index = pd.to_datetime(result.index)
+    return result.sort_index()
+
+def parse_coupon(rows):
+    return coupon_components(rows)["net_coupon_bn"]
 
 def auction_rows(start, end):
     """Fetch all issue-date records; do not infer zero from a failed/partial response."""
@@ -68,7 +72,7 @@ def policy_regimes(policy):
     return q.ne(q.shift()).cumsum().rename("regime")
 
 def fetch_panel(start, end, strict_fred=False):
-    rates = fetch_rate("sofr", start, end)
+    rates = fetch_rate("sofr", start, end, include_percentiles=True)
     last = rates.index[-1].date().isoformat()
     policy = fetch_fred("IORB", start, last, strict=strict_fred)
     regimes = policy_regimes(policy)
@@ -77,7 +81,7 @@ def fetch_panel(start, end, strict_fred=False):
     cash = treasury_rows("operating_cash_balance", start, last,
                          ",account_type:eq:Treasury General Account (TGA) Closing Balance",
                          ["record_date", "account_type", "close_today_bal", "open_today_bal"])
-    p = rates.join(policy.rename("iorb")).join(regimes).join(parse_coupon(dts)).join(parse_tga(cash))
+    p = rates.join(policy.rename("iorb")).join(regimes).join(coupon_components(dts)).join(parse_tga(cash)).join(parse_bills(dts))
     p[DUMMY] = settlement_dummy(auction_rows(start, last), p.index)
     return p
 

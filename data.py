@@ -55,7 +55,7 @@ def unique_index(frame, source):
     return frame
 
 
-def fetch_rate(rate, start, end):
+def fetch_rate(rate, start, end, *, include_percentiles=False):
     """NY Fed reference rates; download bounded date chunks."""
     route = {"sofr": "secured/sofr", "effr": "unsecured/effr"}[rate]
     rows = []
@@ -72,6 +72,10 @@ def fetch_rate(rate, start, end):
     df = dated(pd.DataFrame(rows), "effectiveDate")
     out = pd.DataFrame({rate: numeric(df["percentRate"]),
                         f"{rate}_volume_bn": numeric(df["volumeInBillions"])})
+    if include_percentiles:
+        for percentile in (1, 25, 75, 99):
+            key = f"percentPercentile{percentile}"
+            out[f"p{percentile}"] = numeric(df[key]) if key in df else np.nan
     return unique_index(out, rate)
 
 

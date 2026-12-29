@@ -10,6 +10,8 @@ from streamlit.errors import StreamlitSecretNotFoundError
 from sofr_iorb import fetch_panel, feature_panel, estimate, regime_summary, CORE, DUMMY
 from forecast_iorb import forecast_latest, next_session, append_unpublished, NAMES
 from quantile_iorb import quantile_forecast, QCOLS
+from potential_drivers import DRIVERS, panel_drivers, load_external, align_driver, correlations
+from driver_charts import dual_driver_chart, settlement_chart
 
 st.set_page_config(page_title="SOFR–IORB | VeriDelisi", page_icon="📈", layout="wide")
 st.markdown("""<style>
@@ -30,6 +32,10 @@ def load_panel(start, end):
 @st.cache_data(ttl=1800, max_entries=8, show_spinner=False)
 def load_quantiles(panel, target, validation_dates):
     return quantile_forecast(panel, target, validation_dates)
+
+@st.cache_data(ttl=1800, max_entries=24, show_spinner=False)
+def load_potential(group, start, end):
+    return load_external(group, start, end)
 
 # One color per consecutive policy-rate spell, including repeated rate levels.
 REGIME_COLORS = ("#0072B2", "#D55E00", "#009E73", "#A64CA6", "#B8860B", "#CC4461", "#56B4E9", "#6B7280")
@@ -67,6 +73,79 @@ def daily_chart(frame, ylabel, bars=False):
             fig.add_trace(go.Scatter(x=frame.index, y=frame[col], name=col, mode="lines",
                                      line=dict(color=color, width=2), connectgaps=False))
     return date_chart_layout(fig, ylabel)
+
+def driver_layout(fig, d, ylabel, dual=True):
+    date_chart_layout(fig, ylabel, height=480)
+    if dual:
+        fig.update_layout(
+            margin=dict(l=45,r=65,t=65,b=30),
+            yaxis=dict(title=dict(text=ylabel,font=dict(color="#0072B2")),tickfont=dict(color="#0072B2")),
+            yaxis2=dict(title=dict(text="SOFR − IORB (bps)",font=dict(color="#B5394C")),
+                        tickfont=dict(color="#B5394C"),overlaying="y",side="right",
+                        showgrid=False,zeroline=False,fixedrange=False))
+        fig.add_shape(type="line",xref="paper",x0=0,x1=1,yref="y2",y0=0,y1=0,
+                      line=dict(color="#ADBAC4",width=1,dash="dot"),layer="below")
+    else:
+        fig.add_hline(y=0,line_color="#ADBAC4",line_width=1)
+    for i, (_,rows) in enumerate(d.dropna(subset=["regime"]).groupby("regime",sort=True)):
+        if i:
+            fig.add_vline(x=rows.index[0],line_width=1.3,line_dash="dot",
+                          line_color=REGIME_COLORS[i%len(REGIME_COLORS)],opacity=.65)
+    return fig
+
+# Archived comparison for the fixed 60/120 sessions ending 23 Dec 2026.
+ARCHIVED_DRIVER_SCORES = {
+    "dispersion": (1.7103,.7578,1.8366,.7384),
+    "iqr": (1.8180,.7264,1.8846,.7246),
+    "upper_tail": (1.7838,.7366,1.8554,.7331),
+    "lower_tail": (1.7166,.7560,1.7853,.7528),
+}
+
+def show_potential_drivers(d, start, end):
+    st.subheader("Potential drivers — exploratory analysis")
+    st.caption("Explore variables not included in the active forecast model. Data are requested only for the selected source and cached. Weekly data stay at their original observation dates.")
+    label=st.selectbox("Potential driver",list(DRIVERS),key="potential_driver")
+    col,group,unit,freq,description,source,bars=DRIVERS[label]
+    st.markdown(f"{description}  \n[Data source]({source}) · {freq}")
+    try:
+        if group == "panel":
+            frame=panel_drivers(d)
+        else:
+            with st.spinner("Loading selected official series…"):
+                frame=load_potential(group, start, end)
+        values=align_driver(frame,col,group,d.index)
+        if values.dropna().empty:
+            raise ValueError("No published observations for this series in the selected sample.")
+        weekly=freq=="Weekly"
+        fig=dual_driver_chart(values,d.gap,label,bars=bars,weekly=weekly)
+        st.plotly_chart(driver_layout(fig,d,unit),width="stretch",config=CHART_CONFIG,key="potential_driver_zoom")
+        st.caption(ZOOM_HELP+" Dotted vertical lines mark IORB regime changes. Blue: selected driver (left axis); red: SOFR − IORB (right axis).")
+        same,lag=correlations(values,d.gap,weekly=weekly)
+        def show_corr(v): return f"{v:.3f}" if pd.notna(v) else "—"
+        if weekly:
+            a,b=st.columns(2)
+            a.metric("Same observation-date correlation",show_corr(same[0]))
+            b.metric("Matched dates",str(same[1]))
+            st.caption("Weekly observations are not interpolated. Same-date descriptive correlation uses only dates with SOFR observations; it is not a real-time forecast (weekly series have release lags).")
+        else:
+            a,b=st.columns(2)
+            a.metric("Same-day Pearson r",show_corr(same[0]))
+            b.metric("Previous-session Pearson r",show_corr(lag[0]))
+            st.caption(f"Matched observations: same day {same[1]}; previous SOFR session {lag[1]}. Descriptive correlations on the selected sample; publication delays, mechanical overlap and revisions mean these are not causal or real-time forecast tests.")
+        if col in ARCHIVED_DRIVER_SCORES:
+            r60,q60,r120,q120=ARCHIVED_DRIVER_SCORES[col]
+            st.markdown("**Archived forecast comparison**")
+            result=pd.DataFrame([
+                {"Test sessions":60,"Benchmark RMSE (bps)":1.7624,"With selected driver (bps)":r60,"Benchmark OOS R²":.7428,"With selected driver OOS R²":q60},
+                {"Test sessions":120,"Benchmark RMSE (bps)":1.8630,"With selected driver (bps)":r120,"Benchmark OOS R²":.7309,"With selected driver OOS R²":q120}])
+            st.dataframe(result,hide_index=True,width="stretch",column_config={c:st.column_config.NumberColumn(format="%.3f") for c in result.columns if c!="Test sessions"})
+            st.caption("Historical expanding-window test through Dec 23, 2026. Added one previous-session driver to Dynamic OLS; not recomputed for the selected date range. No change to production forecasts.")
+        else:
+            st.caption("This display does not add the variable to the active regression. See Detailed methodology & research history for prior tests and specifications.")
+        export=pd.concat([values.rename(label),d.gap.rename("SOFR − IORB (bps)")],axis=1).sort_index()
+        st.download_button("Download selected potential driver (CSV)",export.to_csv(index_label="date"),"potential_driver.csv","text/csv")
+    except (ValueError,RuntimeError,OSError,KeyError,TypeError) as exc:
+        st.warning(f"Selected potential driver unavailable: {exc}. Existing model data remain available.")
 
 def forecast_chart(d, f, q):
     fig = go.Figure()
@@ -132,6 +211,7 @@ with st.sidebar:
     if st.button("Refresh official data"): 
         load_panel.clear()
         load_quantiles.clear()
+        load_potential.clear()
     st.caption("Live official data services. Cached for 30 minutes.")
     st.markdown("[GitHub](https://github.com/veridelisi/SOFR-EFFR-Spread) · [Research notes](https://veridelisi.substack.com/)")
 st.title("SOFR–IORB Spread")
@@ -151,7 +231,7 @@ else:
         st.error(f"Official data could not be loaded: {exc}")
         st.stop()
     st.caption(f"{len(p):,} SOFR trading dates · {p.index[0]:%d %b %Y} – {p.index[-1]:%d %b %Y}")
-    missing = p.isna().sum()
+    missing = p[["sofr","sofr_volume_bn","iorb","regime","net_coupon_bn","tga_bn",DUMMY]].isna().sum()
     if missing.any():
         st.warning("Some official observations are missing. Incomplete rows are excluded from models, not filled.")
     if section == "Market overview":
@@ -169,10 +249,20 @@ else:
         st.dataframe(regime_summary(p), hide_index=True, width="stretch",
                      column_config={"mean_gap_bps": st.column_config.NumberColumn(format="%.1f")})
         st.subheader("Daily drivers")
+        st.caption("Variables used in the current model. The SOFR–IORB spread is shown alongside each driver.")
         label = st.selectbox("Series", ["SOFR volume","Net coupon issuance","TGA balance","Coupon settlement dummy"])
         col = {"SOFR volume":"sofr_volume_bn","Net coupon issuance":"net_coupon_bn","TGA balance":"tga_bn","Coupon settlement dummy":DUMMY}[label]
-        st.plotly_chart(daily_chart(d[[col]].rename(columns={col:label}), "Indicator (0 or 1)" if col == DUMMY else "USD billions", bars=col in ("net_coupon_bn", DUMMY)), width="stretch", config=CHART_CONFIG, key="daily_driver_zoom")
-        st.download_button("Download daily data (CSV)",d.to_csv(index_label="date"),"sofr_iorb_daily.csv","text/csv")
+        if col == DUMMY:
+            fig=driver_layout(settlement_chart(d,DUMMY),d,"SOFR − IORB (bps)",dual=False)
+            st.caption("Red dots mark Treasury note or bond issue/settlement dates. Hover over a dot for the date, spread and gross/net coupon issuance.")
+        else:
+            fig=driver_layout(dual_driver_chart(d[col],d.gap,label,bars=col=="net_coupon_bn"),d,"USD billions")
+            st.caption("Blue: driver (left axis). Red: SOFR − IORB (right axis).")
+        st.plotly_chart(fig,width="stretch",config=CHART_CONFIG,key="daily_driver_zoom")
+        st.caption(ZOOM_HELP+" Dotted vertical lines mark IORB regime changes.")
+        st.download_button("Download daily data (CSV)",panel_drivers(d).to_csv(index_label="date"),"sofr_iorb_daily.csv","text/csv")
+        st.divider()
+        show_potential_drivers(d, start.isoformat(), p.index[-1].date().isoformat())
     else:
         st.subheader("Latest one-session forecast")
         last = p.index[-1]

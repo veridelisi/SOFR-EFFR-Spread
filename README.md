@@ -163,6 +163,35 @@ Exploratory 95% percentile bootstrap intervals (199 replicates, five-day circula
 
 Every time-series chart on the current SOFR–IORB dashboard includes a date range slider below the plot. Drag its handles to choose the visible period, use the date presets or drag/scroll inside the plot to zoom; double-click or choose Reset axes to return to the full view. The forecast chart overlays actual spreads, the quantile median and nominal 80% forecast envelope with the selected point forecast for the target session.
 
+## Daily drivers and potential drivers
+
+The Market overview compares SOFR transaction volume, net coupon issuance and the TGA balance (left axis, USD billions) with the daily SOFR–IORB spread (right axis, basis points). The coupon settlement indicator is displayed as red event markers on the spread itself; hover over an event for its date and net/gross coupon issuance. Dotted vertical lines identify transitions between consecutive IORB regimes in these charts. All charts retain the date slider, zoom and date-range presets.
+
+The separate **Potential drivers — exploratory analysis** selector allows comparison with the same spread without adding any variable to the production model or forecast. Additional API series are fetched only when their source is selected and cached for 30 minutes.
+
+| Candidate series | Calculation / source |
+|---|---|
+| Dispersion, upper tail, lower tail, interquartile range | NY Fed SOFR API: P99 − P1, P99 − SOFR, SOFR − P1, P75 − P25 respectively, in bps; percentiles are volume-weighted |
+| Net T-bill issuance; gross coupon issuance | Treasury DTS marketable public debt transactions: bill issues less redemptions; gross notes and bonds issued before redemptions |
+| Primary dealer auction awards | Treasury auctions API, competitive primary dealer par awarded, aggregated separately by auction close or issue date |
+| Total, tri-party, DVP and GCF repo transaction volume | OFR Short-Term Funding Monitor chart 26; total only when all three components are published |
+| Fed overnight repo; ON RRP | FRED RPONTSYD, RPONAGYD, RPONMBSD (sum of accepted amounts); RRPONTSYD |
+| Reserve balances; primary dealer net Treasury positions | FRED WRBWFRBL; NY Fed PDPOSGST-TOT, weekly net outright positions excluding TIPS |
+
+The charts report same-day and previous-SOFR-session Pearson correlations for daily data, or exact observation-date correlation for weekly data. Weekly observations are never interpolated or forward-filled. These are full selected-sample descriptive correlations, not time-series-corrected inference, causal estimates or real-time forecast evaluations. Some variables contain SOFR mechanically, and publication lags matter. Gross issuance and auction awards are not necessarily net dealer funding needs.
+
+Archived expanding-window Dynamic OLS comparison, adding one lagged distribution variable at a time (test sessions ending December 23, 2026):
+
+| Added predictor | 60-session RMSE (bps) | 60-session OOS R² | 120-session RMSE (bps) | 120-session OOS R² |
+|---|---:|---:|---:|---:|
+| None (benchmark) | 1.7624 | .7428 | 1.8630 | .7309 |
+| Dispersion | 1.7103 | .7578 | 1.8366 | .7384 |
+| Upper tail | 1.7838 | .7366 | 1.8554 | .7331 |
+| Lower tail | 1.7166 | .7560 | 1.7853 | .7528 |
+| Interquartile range | 1.8180 | .7264 | 1.8846 | .7246 |
+
+These historical tests do not establish a permanent forecast improvement; the current production specification and forecast selection are unchanged.
+
 ## Reproduce
 
 ```bash
