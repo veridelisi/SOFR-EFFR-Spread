@@ -131,6 +131,38 @@ The Streamlit **Model estimates** page includes a latest-date holdout forecast (
 
 On the same preceding complete dates, the last 60 eligible observations (at least 20, after at least 60 training observations) are evaluated with expanding-window, one-session-ahead forecasts. The model with the lowest RMSE, then MAE, is refitted on observations strictly before the target. Forecast inputs use previous published SOFR spread and volume, two-session-lagged Treasury net coupon issuance and TGA, the scheduled coupon settlement indicator and known IORB. The forecast timing assumes the prior SOFR release has occurred; it does not use target-day realized rates, volume or Treasury balances. New regime effects initially use the previous regime effect. Published target SOFR is shown solely for comparison; the next candidate session uses a federal-holiday calendar (not a definitive SOFR holiday calendar), official target IORB and the Treasury auction schedule. This is a historical-data backtest, not a point-in-time vintage test or a guarantee of forecast accuracy. Missing required inputs prevent a forecast rather than being filled.
 
+## Dynamic quantile regression — forecast uncertainty
+
+In addition to the RMSE-selected point forecast, the Model estimates page estimates conditional Q10, Q25, Q50, Q75 and Q90 forecasts of SOFR minus IORB. The dynamic specification uses consecutive IORB fixed effects, the previous spread and SOFR volume, two-session-lagged net coupon issuance and TGA, and the scheduled coupon settlement dummy. Each quantile minimizes its own asymmetric absolute (pinball) loss using linear programming. It is fitted only on dates preceding the target and tested with the same expanding-window validation dates as the point forecast. For an unseen policy regime, the last known regime effect is used temporarily. Missing required data are not imputed.
+
+The dashboard reports the median point forecast, Q10–Q90 nominal 80% predictive interval, corresponding implied SOFR rates, Q25–Q75 nominal 50% interval coverage, actual historical coverage, mean interval width and per-quantile pinball loss. This is a conditional prediction interval, not a coefficient confidence interval. Separately fitted raw quantiles may cross; the forecast values are monotonically rearranged (sorted) at each validation date and target before display and scoring. The raw crossing count is disclosed. Model selection for the main point forecast is unchanged.
+
+### Exploratory results as of 23 December 2026
+
+The original comparison used 493 daily observations (six IORB regimes), 491 complete lagged observations and the last 60 sessions (28 September–23 December 2026). Before monotone rearrangement:
+
+| Forecast model | RMSE (bps) | MAE (bps) | Out-of-sample R² |
+|---|---:|---:|---:|
+| Dynamic OLS | 1.762 | 1.441 | 0.7428 |
+| Dynamic quantile median | 1.820 | 1.470 | 0.7257 |
+
+The unadjusted Q10–Q90 interval covered 46 of 60 observations (76.7%), and raw quantiles crossed on five validation dates. These are archived exploratory figures, not current or rearrangement-adjusted results; the app recalculates its metrics from the API data. The point-forecast OLS model performed better in this test, while quantile regression provides useful distribution and risk information.
+
+A separate same-day, six-regime fixed-effects exploratory analysis yielded the following conditional association coefficients (not causal estimates or forecast coefficients):
+
+| Predictor (scale) | Q10 | Q25 | Q50 | Q75 | Q90 |
+|---|---:|---:|---:|---:|---:|
+| SOFR volume ($100bn) | 1.77 | 1.64 | 1.53 | 1.61 | 1.51 |
+| Net coupon issuance ($10bn) | 0.31 | 0.27 | 0.20 | 0.42 | 0.93 |
+| TGA ($100bn) | 1.91 | 1.89 | 1.70 | 1.47 | 0.83 |
+| Coupon settlement dummy | -1.09 | 0.50 | 1.24 | 0.75 | -0.18 |
+
+Exploratory 95% percentile bootstrap intervals (199 replicates, five-day circular blocks within regimes) suggest net coupon issuance is positively associated with upper quantiles, but the Q90–Q50 difference is not statistically distinguishable from zero. The TGA Q90–Q50 difference is negative (approximately -0.87 bps, interval -1.56 to -0.06). These are provisional, not multiple-testing-adjusted inference.
+
+### Interactive charts
+
+Every time-series chart on the current SOFR–IORB dashboard includes a date range slider below the plot. Drag its handles to choose the visible period, use the date presets or drag/scroll inside the plot to zoom; double-click or choose Reset axes to return to the full view. The forecast chart overlays actual spreads, the quantile median and nominal 80% forecast envelope with the selected point forecast for the target session.
+
 ## Reproduce
 
 ```bash

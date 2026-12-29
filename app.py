@@ -9,6 +9,7 @@ import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 from sofr_iorb import fetch_panel, feature_panel, estimate, regime_summary, CORE, DUMMY
 from forecast_iorb import forecast_latest, next_session, append_unpublished, NAMES
+from quantile_iorb import quantile_forecast, QCOLS
 
 st.set_page_config(page_title="SOFR–IORB | VeriDelisi", page_icon="📈", layout="wide")
 st.markdown("""<style>
@@ -26,9 +27,68 @@ if not os.environ.get("FRED_API_KEY"):
 def load_panel(start, end):
     return fetch_panel(start, end)
 
+@st.cache_data(ttl=1800, max_entries=8, show_spinner=False)
+def load_quantiles(panel, target, validation_dates):
+    return quantile_forecast(panel, target, validation_dates)
+
 # One color per consecutive policy-rate spell, including repeated rate levels.
 REGIME_COLORS = ("#0072B2", "#D55E00", "#009E73", "#A64CA6", "#B8860B", "#CC4461", "#56B4E9", "#6B7280")
 CHART_CONFIG = {"scrollZoom": True, "displayModeBar": True, "displaylogo": False, "doubleClick": "reset"}
+
+ZOOM_HELP = "Drag the handles on the date slider below any chart to zoom in. Drag across the plot or scroll to zoom; double-click or use Reset axes to restore."
+
+def date_chart_layout(fig, ylabel, height=450, suffix="", buttons=True):
+    fig.update_layout(
+        template="plotly_white", height=height, dragmode="zoom", hovermode="x unified",
+        margin=dict(l=25, r=20, t=60, b=25),
+        legend=dict(orientation="h", yanchor="bottom", y=1.12, x=0),
+        xaxis=dict(type="date", fixedrange=False, showgrid=False,
+                   rangeslider=dict(visible=True, thickness=0.12),
+                   rangeselector=dict(visible=buttons, buttons=[
+                       dict(count=7, label="1W", step="day", stepmode="backward"),
+                       dict(count=1, label="1M", step="month", stepmode="backward"),
+                       dict(count=3, label="3M", step="month", stepmode="backward"),
+                       dict(count=6, label="6M", step="month", stepmode="backward"),
+                       dict(count=1, label="1Y", step="year", stepmode="backward"),
+                       dict(label="All", step="all")], x=0, y=1.02)),
+        yaxis=dict(title=ylabel, fixedrange=False, rangemode="normal",
+                   gridcolor="#E8EDF0", ticksuffix=suffix),
+    )
+    return fig
+
+def daily_chart(frame, ylabel, bars=False):
+    fig = go.Figure()
+    colors = ["#173B54", "#D55E00"]
+    for i, col in enumerate(frame):
+        color = colors[i % len(colors)]
+        if bars:
+            fig.add_trace(go.Bar(x=frame.index, y=frame[col], name=col, marker_color=color))
+        else:
+            fig.add_trace(go.Scatter(x=frame.index, y=frame[col], name=col, mode="lines",
+                                     line=dict(color=color, width=2), connectgaps=False))
+    return date_chart_layout(fig, ylabel)
+
+def forecast_chart(d, f, q):
+    fig = go.Figure()
+    target = f["date"]
+    if q is not None:
+        v = q["validation"]
+        band = pd.concat([v[list(QCOLS)], pd.DataFrame([q["target"]], index=[target])])
+        fig.add_trace(go.Scatter(x=band.index,y=band.q10,name="Q10",mode="lines",
+                                 line=dict(width=0),showlegend=False,hovertemplate="Q10: %{y:.2f} bps<extra></extra>"))
+        fig.add_trace(go.Scatter(x=band.index,y=band.q90,name="Q10–Q90 (80% nominal)",mode="lines",
+                                 fill="tonexty",fillcolor="rgba(0,114,178,0.15)",line=dict(width=0),
+                                 hovertemplate="Q90: %{y:.2f} bps<extra></extra>"))
+        fig.add_trace(go.Scatter(x=band.index,y=band.q50,name="Quantile median",mode="lines+markers",
+                                 line=dict(color="#0072B2",dash="dot",width=2),marker=dict(size=4)))
+        actual = d.loc[(d.index >= v.index[0]) & (d.index <= target),"gap"]
+    else:
+        actual = d.loc[d.index <= target,"gap"].tail(60)
+    fig.add_trace(go.Scatter(x=actual.index,y=actual,name="Actual spread",mode="lines+markers",
+                             line=dict(color="#173B54",width=2),marker=dict(size=4)))
+    fig.add_trace(go.Scatter(x=[target],y=[f["forecast_bps"]],name="Selected point forecast",mode="markers",
+                             marker=dict(color="#D55E00",size=13,symbol="diamond")))
+    return date_chart_layout(fig,"SOFR − IORB (bps)",height=470)
 
 def interactive_rate_chart(d, spread=False):
     fig = go.Figure()
@@ -58,24 +118,8 @@ def interactive_rate_chart(d, spread=False):
                           line_dash="dot", line_color=color, opacity=0.65)
     if spread:
         fig.add_hline(y=0, line_color="#9CA3AF", line_width=1)
-    fig.update_layout(
-        template="plotly_white", height=470, dragmode="zoom",
-        hovermode="x unified", margin=dict(l=25, r=20, t=58, b=25),
-        legend=dict(orientation="h", yanchor="bottom", y=1.12, x=0),
-        xaxis=dict(type="date", fixedrange=False, showgrid=False,
-                   rangeslider=dict(visible=True, thickness=0.1),
-                   rangeselector=dict(buttons=[
-                       dict(count=1, label="1M", step="month", stepmode="backward"),
-                       dict(count=3, label="3M", step="month", stepmode="backward"),
-                       dict(count=6, label="6M", step="month", stepmode="backward"),
-                       dict(count=1, label="1Y", step="year", stepmode="backward"),
-                       dict(label="All", step="all")],
-                       x=0, y=1.02)),
-        yaxis=dict(title="Basis points" if spread else "Rate (%)",
-                   fixedrange=False, rangemode="normal", gridcolor="#E8EDF0",
-                   ticksuffix="" if spread else "%"),
-    )
-    return fig
+    return date_chart_layout(fig, "Basis points" if spread else "Rate (%)",
+                             suffix="" if spread else "%")
 
 today = datetime.now(ZoneInfo("America/New_York")).date()
 with st.sidebar:
@@ -85,7 +129,9 @@ with st.sidebar:
         start = st.date_input("Start date", date(2025,1,1), min_value=date(2022,5,1), max_value=today)
         end = st.date_input("End date", today, min_value=date(2022,5,2), max_value=today)
         st.form_submit_button("Apply sample")
-    if st.button("Refresh official data"): load_panel.clear()
+    if st.button("Refresh official data"): 
+        load_panel.clear()
+        load_quantiles.clear()
     st.caption("Live official data services. Cached for 30 minutes.")
     st.markdown("[GitHub](https://github.com/veridelisi/SOFR-EFFR-Spread) · [Research notes](https://veridelisi.substack.com/)")
 st.title("SOFR–IORB Spread")
@@ -116,7 +162,7 @@ else:
         e.metric("IORB regimes", str(d.regime.nunique()))
         st.subheader("SOFR vs IORB (%)")
         st.plotly_chart(interactive_rate_chart(d), width="stretch", config=CHART_CONFIG, key="rates_zoom")
-        st.caption("Drag over any area to zoom, scroll to zoom, or adjust the date slider. Double-click to reset the view. Dotted lines show consecutive IORB regimes.")
+        st.caption(ZOOM_HELP + " Dotted lines show consecutive IORB regimes.")
         st.subheader("SOFR − IORB (basis points)")
         st.plotly_chart(interactive_rate_chart(d, spread=True), width="stretch", config=CHART_CONFIG, key="spread_zoom")
         st.subheader("Consecutive IORB regimes")
@@ -125,8 +171,7 @@ else:
         st.subheader("Daily drivers")
         label = st.selectbox("Series", ["SOFR volume","Net coupon issuance","TGA balance","Coupon settlement dummy"])
         col = {"SOFR volume":"sofr_volume_bn","Net coupon issuance":"net_coupon_bn","TGA balance":"tga_bn","Coupon settlement dummy":DUMMY}[label]
-        if col in ("net_coupon_bn", DUMMY): st.bar_chart(d[[col]].rename(columns={col:label}))
-        else: st.line_chart(d[[col]].rename(columns={col:label}))
+        st.plotly_chart(daily_chart(d[[col]].rename(columns={col:label}), "Indicator (0 or 1)" if col == DUMMY else "USD billions", bars=col in ("net_coupon_bn", DUMMY)), width="stretch", config=CHART_CONFIG, key="daily_driver_zoom")
         st.download_button("Download daily data (CSV)",d.to_csv(index_label="date"),"sofr_iorb_daily.csv","text/csv")
     else:
         st.subheader("Latest one-session forecast")
@@ -153,16 +198,41 @@ else:
                        f"Selected by lowest walk-forward RMSE on {len(val)} preceding sessions; target excluded from fitting and selection.")
             if f["new_regime"]:
                 st.info("New IORB regime: the previous regime effect is used until observations are available.")
-            fig = go.Figure()
-            recent = d.loc[d.index <= target, "gap"].tail(20)
-            fig.add_trace(go.Scatter(x=recent.index, y=recent, name="Actual spread", mode="lines+markers",
-                                     line=dict(color="#173B54")))
-            fig.add_trace(go.Scatter(x=[target], y=[f["forecast_bps"]], name="Forecast", mode="markers",
-                                     marker=dict(color="#D55E00", size=13, symbol="diamond")))
-            fig.update_layout(template="plotly_white", height=320, dragmode="zoom", hovermode="x unified",
-                              yaxis_title="SOFR − IORB (bps)", margin=dict(l=20,r=15,t=20,b=20),
-                              legend=dict(orientation="h", y=1.12, x=0))
-            st.plotly_chart(fig, width="stretch", config=CHART_CONFIG, key="latest_forecast")
+            q = None
+            st.subheader("Quantile regression — forecast uncertainty")
+            try:
+                with st.spinner("Estimating dynamic quantiles and walk-forward coverage…"):
+                    q = load_quantiles(forecast_panel, target, tuple(val.index))
+                z = q["target"]
+                a,b,c,e = st.columns(4)
+                a.metric("Median spread (Q50)", f"{z['q50']:+.1f} bps")
+                b.metric("80% spread interval (Q10–Q90)", f"{z['q10']:+.1f} to {z['q90']:+.1f} bps")
+                c.metric("80% SOFR interval", f"{f['iorb']+z['q10']/100:.3f}–{f['iorb']+z['q90']/100:.3f}%")
+                e.metric("Observed 80% interval coverage", f"{q['coverage80']:.1%}")
+                st.caption("Conditional forecast quantiles, not a coefficient confidence interval. "
+                           "The nominal 80% interval is evaluated on the preceding walk-forward sessions; actual coverage may differ.")
+                qt = pd.DataFrame([{"Quantile": k.upper(), "Spread (bps)": z[k],
+                                    "Implied SOFR (%)": f["iorb"]+z[k]/100} for k in QCOLS])
+                st.dataframe(qt, hide_index=True, width="stretch", column_config={
+                    "Spread (bps)": st.column_config.NumberColumn(format="%.2f"),
+                    "Implied SOFR (%)": st.column_config.NumberColumn(format="%.3f")})
+                with st.expander("Quantile forecast validation"):
+                    comparison = pd.DataFrame([{"Model":"Dynamic OLS", **f["scores"]["dynamic"]},
+                                               {"Model":"Dynamic quantile median (Q50)", **q["scores"]}])
+                    st.dataframe(comparison[["Model","rmse_bps","mae_bps","r2"]].rename(columns={
+                        "rmse_bps":"RMSE (bps)","mae_bps":"MAE (bps)","r2":"R²"}),hide_index=True,width="stretch",
+                        column_config={k:st.column_config.NumberColumn(format="%.3f") for k in ["RMSE (bps)","MAE (bps)","R²"]})
+                    st.dataframe(pd.DataFrame(q["calibration"]),hide_index=True,width="stretch",
+                                 column_config={"Pinball loss (bps)":st.column_config.NumberColumn(format="%.3f"),
+                                                "Observed below / equal":st.column_config.NumberColumn(format="percent")})
+                    st.caption(f"Q25–Q75 observed coverage: {q['coverage50']:.1%}. Q10–Q90 mean width: {q['width80']:.2f} bps. "
+                               f"Raw quantile crossings on {q['crossings']} of {len(val)} validation dates; "
+                               "all forecasts were monotonically rearranged before scoring. "
+                               f"Target raw crossing: {'yes' if q['target_crossed'] else 'no'}.")
+            except (ValueError, RuntimeError, OSError, KeyError) as exc:
+                st.warning(f"Quantile forecast unavailable: {exc}")
+            st.plotly_chart(forecast_chart(d,f,q), width="stretch", config=CHART_CONFIG, key="latest_forecast")
+            st.caption(ZOOM_HELP)
             with st.expander("Forecast model comparison — preceding sessions"):
                 ranking = pd.DataFrame([{"Model": NAMES[k], "RMSE (bps)": v["rmse_bps"], "MAE (bps)": v["mae_bps"],
                                          "R²": v["r2"], "Selected": k == f["best"]} for k,v in f["scores"].items()]).sort_values("RMSE (bps)")
@@ -189,7 +259,7 @@ else:
         b.metric("Within-regime R²",f"{report['within_r2']:.2%}" if report['within_r2'] is not None else "—")
         c.metric("RMSE",f"{report['rmse_bps']:.3f} bps")
         e.metric("Complete observations",f"{len(complete):,}")
-        st.line_chart(fitted[["actual",picked]].rename(columns={"actual":"Actual SOFR − IORB",picked:"Fitted"}))
+        st.plotly_chart(daily_chart(fitted[["actual",picked]].rename(columns={"actual":"Actual SOFR − IORB",picked:"Fitted"}), "Basis points"), width="stretch", config=CHART_CONFIG, key="fitted_zoom")
         st.subheader("Coefficients (Newey–West HAC, 5 lags)")
         co = pd.DataFrame(report["coefficients"])
         co["term"] = co.term.map(lambda x:labels.get(x,x))
