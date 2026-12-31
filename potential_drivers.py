@@ -15,9 +15,9 @@ FRED = "https://fred.stlouisfed.org/series/"
 # label: (column, group, units, frequency, description, source, bars)
 DRIVERS = {
     "Repo rate dispersion (P99 − P1)": ("dispersion", "panel", "Basis points", "Daily", "Distance between the 99th and 1st dollar-volume-weighted SOFR percentiles. Wider dispersion describes pricing heterogeneity, not necessarily funding stress.", NYFED_RATES, False),
-    "Upper-tail premium (P99 − SOFR)": ("upper_tail", "panel", "Basis points", "Distance from the volume-weighted median to the 99th percentile. Contains SOFR mechanically.", NYFED_RATES, False),
-    "Lower-tail discount (SOFR − P1)": ("lower_tail", "panel", "Basis points", "Distance from the 1st percentile to the volume-weighted median. Contains SOFR mechanically.", NYFED_RATES, False),
-    "Interquartile range (P75 − P25)": ("iqr", "panel", "Basis points", "Rate range covering the central half of dollar-weighted transaction volume.", NYFED_RATES, False),
+    "Upper-tail premium (P99 − SOFR)": ("upper_tail", "panel", "Basis points", "Daily", "Distance from the volume-weighted median to the 99th percentile. Contains SOFR mechanically.", NYFED_RATES, False),
+    "Lower-tail discount (SOFR − P1)": ("lower_tail", "panel", "Basis points", "Daily", "Distance from the 1st percentile to the volume-weighted median. Contains SOFR mechanically.", NYFED_RATES, False),
+    "Interquartile range (P75 − P25)": ("iqr", "panel", "Basis points", "Daily", "Rate range covering the central half of dollar-weighted transaction volume.", NYFED_RATES, False),
     "Net T-bill issuance": ("net_bills_bn", "panel", "USD billions", "Daily", "Marketable bills and cash-management bills: issues less redemptions.", DTS, True),
     "Gross coupon issuance (settlement)": ("gross_coupon_bn", "panel", "USD billions", "Daily", "Gross marketable Treasury notes and bonds issued, as recorded in the Daily Treasury Statement, before redemptions.", DTS, True),
     "Primary dealer auction awards (auction date)": ("dealer_awards", "auction_date", "USD billions", "Daily", "Competitive primary dealer par amount awarded in Treasury auctions, grouped by auction close date. Awards are not inventory or financing needs.", AUCTION_SOURCE, True),
