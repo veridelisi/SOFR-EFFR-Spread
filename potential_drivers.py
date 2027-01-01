@@ -29,6 +29,8 @@ DRIVERS = {
     "Fed overnight repo operations": ("fed_repo", "fed_repo", "USD billions", "Daily", "Sum of accepted overnight repo against Treasury, agency and MBS collateral; includes any small-value operations. Missing components are not treated as zero.", "https://www.newyorkfed.org/markets/desk-operations/repo", True),
     "ON RRP volume": ("RRPONTSYD", "rrp", "USD billions", "Daily", "Accepted overnight reverse repos against Treasury collateral; a liquidity absorption operation, not an active model predictor.", FRED+"RRPONTSYD", False),
     "Reserve balances": ("reserves", "reserves", "USD billions", "Weekly", "Wednesday level of reserve balances with Federal Reserve Banks, released subsequently; no daily interpolation.", FRED+"WRBWFRBL", False),
+    "Primary dealer net repo financing": ("dealer_net_repo", "dealer_financing", "USD billions", "Weekly", "Gross repo (securities out) minus gross reverse repo (securities in), aggregated across twelve NY Fed Treasury financing series excluding TIPS. Outstanding weekly positions, not transaction volume or total dealer funding needs. Released with a reporting lag.", PD_SOURCE, False),
+    "Primary dealer repo / reverse repo ratio": ("dealer_repo_ratio", "dealer_financing", "Ratio (×)", "Weekly", "Gross repo divided by gross reverse repo across the same twelve Treasury financing series excluding TIPS. A ratio above one indicates net cash borrowing within the covered categories. Not a daily flow or a causal measure of funding stress; published with a lag.", PD_SOURCE, False),
     "Primary dealer net Treasury positions": ("dealer_positions", "dealer_positions", "USD billions", "Weekly", "NY Fed outright net U.S. Treasury positions excluding TIPS, including when-issued positions. Current reporting structure from July 2024. Released with a lag; not gross holdings.", PD_SOURCE, False),
 }
 OFR_MNEMONICS = {"tri":"REPO-TRIV1_TV_TOT-P", "dvp":"REPO-DVP_TV_TOT-P", "gcf":"REPO-GCF_TV_TOT-P"}
@@ -72,7 +74,34 @@ def fetch_awards(start, end, date_field):
     s = f.groupby(date_field).amount.agg(lambda x:x.sum() if x.notna().all() else np.nan)
     return s.rename("dealer_awards").rename_axis("date").to_frame()
 
+# Same twelve Treasury (excluding TIPS) financing series used by VeriDelisi's Repo dashboard.
+PD_FINANCING_SUFFIXES = ("UBGUTSET", "UBSUTSET", "CBGUTSET", "CBSUTSET", "GCFUTSET", "TRIGUTSET")
+PD_FINANCING_IDS = tuple(f"{prefix}-{suffix}" for prefix in ("PDSORA", "PDSIRRA")
+                         for suffix in PD_FINANCING_SUFFIXES)
+
+def aggregate_dealer_financing(raw):
+    """Weekly outstanding USD millions -> USD billions; require all components."""
+    raw = raw.reindex(columns=PD_FINANCING_IDS).sort_index()
+    repo = raw[list(PD_FINANCING_IDS[:6])].sum(axis=1, min_count=6) / 1000
+    reverse = raw[list(PD_FINANCING_IDS[6:])].sum(axis=1, min_count=6) / 1000
+    return pd.DataFrame({"dealer_net_repo": repo - reverse,
+                         "dealer_repo_ratio": repo / reverse.where(reverse > 0)})
+
+def fetch_dealer_financing(start, end):
+    def fetch_one(key):
+        j = get_json(NYFED + f"/pd/get/SBN2024/timeseries/{key}.json", {})
+        rows = pd.DataFrame(j["pd"]["timeseries"])
+        if rows.empty or not rows["keyid"].eq(key).all():
+            raise ValueError(f"Unexpected or empty NY Fed series: {key}")
+        f = unique_index(dated(rows, "asofdate"), key)
+        return numeric(f["value"]).rename(key)
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        components = list(ex.map(fetch_one, PD_FINANCING_IDS))
+    return aggregate_dealer_financing(pd.concat(components, axis=1)).loc[start:end]
+
 def load_external(group, start, end):
+    if group == "dealer_financing":
+        return fetch_dealer_financing(start,end)
     if group == "ofr":
         return parse_ofr(get_json("https://data.financialresearch.gov/v1/series/multifull",
                    {"mnemonics":",".join(OFR_MNEMONICS.values()),"start_date":start,"end_date":end}))
@@ -98,7 +127,7 @@ def align_driver(frame, column, group, index):
     if group in ("auction_date","issue_date"):
         # reindex fill_value fills absent dates but preserves unknown amounts on event dates.
         return s.reindex(index, fill_value=0)
-    return s.reindex(index) if group not in ("reserves","dealer_positions") else s.dropna()
+    return s.reindex(index) if group not in ("reserves","dealer_positions","dealer_financing") else s.dropna()
 
 def correlations(values, gap, weekly=False):
     """Daily lag uses the SOFR session calendar; weekly is matched date only."""

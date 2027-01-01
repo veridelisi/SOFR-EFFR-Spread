@@ -177,6 +177,7 @@ The separate **Potential drivers — exploratory analysis** selector allows comp
 | Total, tri-party, DVP and GCF repo transaction volume | OFR Short-Term Funding Monitor chart 26; total only when all three components are published |
 | Fed overnight repo; ON RRP | FRED RPONTSYD, RPONAGYD, RPONMBSD (sum of accepted amounts); RRPONTSYD |
 | Reserve balances; primary dealer net Treasury positions | FRED WRBWFRBL; NY Fed PDPOSGST-TOT, weekly net outright positions excluding TIPS |
+| Primary dealer net repo financing; repo/reverse repo ratio | NY Fed SBN2024: six PDSORA (securities out) and six PDSIRRA (securities in) Treasury financing series, excluding TIPS. Net = gross repo less gross reverse repo (USD bn); ratio = gross repo divided by gross reverse repo (×). All twelve components must be present; zero reverse repo makes the ratio undefined. Original weekly reporting dates only; release lag applies. |
 
 The charts report same-day and previous-SOFR-session Pearson correlations for daily data, or exact observation-date correlation for weekly data. Weekly observations are never interpolated or forward-filled. These are full selected-sample descriptive correlations, not time-series-corrected inference, causal estimates or real-time forecast evaluations. Some variables contain SOFR mechanically, and publication lags matter. Gross issuance and auction awards are not necessarily net dealer funding needs.
 

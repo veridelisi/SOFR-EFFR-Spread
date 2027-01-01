@@ -12,7 +12,7 @@ class DriverMetadataTests(unittest.TestCase):
             with self.subTest(driver=label):
                 col, group, unit, freq, description, source, bars = metadata
                 self.assertIn(freq, ("Daily", "Weekly"))
-                self.assertIn(unit, ("Basis points", "USD billions"))
+                self.assertIn(unit, ("Basis points", "USD billions", "Ratio (×)"))
                 self.assertTrue(source.startswith("https://"))
                 self.assertIsInstance(bars, bool)
 
